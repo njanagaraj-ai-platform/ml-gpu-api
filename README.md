@@ -1,2 +1,3 @@
-# ml-gpu-api
-FastAPI GPU training service secured with Keycloak tokens
+# model-service
+
+A FastAPI service that serves the trained model, secured with Keycloak tokens.
