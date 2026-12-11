@@ -10,6 +10,7 @@ dependencies = [
     "pandas==3.1.2",
     "prometheus-client==0.26.0",
     # Keep the same version as training. MLflow saves the model with torch.export, and a newer torch may not load it.
+    "pyjwt[crypto]==2.15.1",
     "torch==2.15.0",
     "uvicorn==0.55.0",
 ]

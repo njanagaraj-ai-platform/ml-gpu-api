@@ -2,13 +2,16 @@
 
 import asyncio
 import logging
+import os
 import time
 from contextlib import asynccontextmanager
 from typing import Annotated
 
+import jwt
 import mlflow.pytorch
 import torch
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from mlflow import MlflowClient
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
@@ -18,6 +21,17 @@ NAME = "fashion-mnist"
 # Fashion-MNIST's labels, in order: https://github.com/zalandoresearch/fashion-mnist#labels
 CLASSES = ["T-shirt/top", "Trouser", "Pullover", "Dress", "Coat", "Sandal", "Shirt", "Sneaker", "Bag", "Ankle boot"]
 RETRY_SECONDS = 5
+
+# Keycloak's platform realm. Its tokens name it as the issuer, and its public keys check their signatures. The keys
+# come straight from Keycloak inside Docker, while the issuer is the address programs use.
+ISSUER = os.environ.get("TOKEN_ISSUER", "https://auth.localhost:8443/realms/platform")
+JWKS_URL = os.environ.get("TOKEN_JWKS_URL", "http://keycloak:8080/realms/platform/protocol/openid-connect/certs")
+# The realm adds this audience to model-api-client's tokens. A token for any other audience is refused.
+AUDIENCE = "model-api"
+
+# Caches Keycloak's keys for 5 minutes. A token with an unknown key ID makes it fetch them again, at most every 30 s.
+jwks = jwt.PyJWKClient(JWKS_URL, timeout=5)
+bearer = HTTPBearer(auto_error=False, description="An access token from Keycloak's platform realm")
 
 # uvicorn sets up this logger, so its messages show in the container's log.
 log = logging.getLogger("uvicorn.error")
@@ -90,7 +104,34 @@ async def record_metrics(request: Request, call_next):
         DURATION.labels(request.method, path).observe(time.perf_counter() - start)
 
 
-@app.post("/predict")
+def unauthorized(detail):
+    return HTTPException(401, detail, headers={"WWW-Authenticate": "Bearer"})
+
+
+def require_token(credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer)]):
+    """Refuse the request unless it has a valid Keycloak access token for the model API."""
+    if credentials is None:
+        raise unauthorized("Send a Keycloak access token: Authorization: Bearer <token>")
+    token = credentials.credentials
+    try:
+        key = jwks.get_signing_key_from_jwt(token)
+        # Only RS256, Keycloak's default, so a token can't choose a weaker algorithm.
+        jwt.decode(
+            token,
+            key,
+            algorithms=["RS256"],
+            audience=AUDIENCE,
+            issuer=ISSUER,
+            options={"require": ["exp", "iat", "iss", "aud"]},
+        )
+    except jwt.PyJWKClientConnectionError as error:
+        raise HTTPException(503, "Can't reach Keycloak to check the token") from error
+    except (jwt.InvalidTokenError, jwt.PyJWKClientError) as error:
+        raise unauthorized(f"Invalid token: {error}") from error
+
+
+# The token check runs before the body is checked, so a caller without a token learns nothing about the API.
+@app.post("/predict", dependencies=[Depends(require_token)])
 def predict(request: PredictRequest):
     """Return the clothing class the model sees in one 28 by 28 greyscale image."""
     model, version = app.state.model, app.state.version

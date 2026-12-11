@@ -1,11 +1,14 @@
 import asyncio
 import json
+import time
 from pathlib import Path
 
+import jwt
 import mlflow
 import numpy as np
 import pytest
 import torch
+from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 from mlflow.models import ModelSignature
 from mlflow.types import Schema, TensorSpec
@@ -16,6 +19,24 @@ import app as service
 FLOAT = np.dtype("float32")
 ANKLE_BOOT = json.loads((Path(__file__).parents[1] / "examples" / "ankle-boot.json").read_text())
 
+# A key pair that stands in for Keycloak's, and one Keycloak doesn't have.
+KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+OTHER_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+KID = "test-key"
+JWKS = {"keys": [{**jwt.algorithms.RSAAlgorithm.to_jwk(KEY.public_key(), as_dict=True), "kid": KID, "alg": "RS256"}]}
+
+
+def make_token(key=KEY, kid=KID, algorithm="RS256", **claims):
+    """Return a token like Keycloak's for the model API. A claim set to None is left out."""
+    now = int(time.time())
+    claims = {"iss": service.ISSUER, "aud": service.AUDIENCE, "iat": now, "exp": now + 300} | claims
+    claims = {name: value for name, value in claims.items() if value is not None}
+    return jwt.encode(claims, key, algorithm=algorithm, headers={"kid": kid})
+
+
+def bearer(token):
+    return {"Authorization": f"Bearer {token}"}
+
 
 class FakeModel(torch.nn.Module):
     """Always answers class 9, ankle boot, and keeps the last input it saw."""
@@ -25,9 +46,25 @@ class FakeModel(torch.nn.Module):
         return torch.eye(10)[9].expand(len(x), 10)
 
 
+@pytest.fixture(autouse=True)
+def keycloak(monkeypatch):
+    """Serve the test key in place of Keycloak's, with a new key cache for each test."""
+    keys = jwt.PyJWKClient("http://keycloak.test/certs")
+    monkeypatch.setattr(keys, "fetch_data", lambda: JWKS)
+    monkeypatch.setattr(service, "jwks", keys)
+    return keys
+
+
 @pytest.fixture
 def client():
+    """A client that sends a valid token with each request."""
     # Outside a `with` block the client skips the app's startup, so the tests need no MLflow server.
+    return TestClient(service.app, headers=bearer(make_token()))
+
+
+@pytest.fixture
+def anonymous():
+    """A client that sends no token."""
     return TestClient(service.app)
 
 
@@ -82,6 +119,66 @@ def test_health_names_the_loaded_version(client, model):
 
     assert response.status_code == 200
     assert response.json() == {"model_loaded": True, "model_version": 3}
+
+
+def assert_refused(response):
+    assert response.status_code == 401
+    assert response.headers["WWW-Authenticate"] == "Bearer"
+
+
+def test_predict_refuses_a_request_without_a_token(anonymous, model):
+    assert_refused(anonymous.post("/predict", json=ANKLE_BOOT))
+
+
+def test_predict_checks_the_token_before_the_image(anonymous, model):
+    assert_refused(anonymous.post("/predict", json={"image": []}))
+
+
+def test_predict_refuses_another_scheme(anonymous, model):
+    assert_refused(anonymous.post("/predict", json=ANKLE_BOOT, headers={"Authorization": "Basic dXNlcjpwYXNz"}))
+
+
+@pytest.mark.parametrize(
+    "token",
+    [
+        make_token(exp=int(time.time()) - 60),
+        make_token(aud="account"),
+        make_token(iss="https://auth.localhost:8443/realms/master"),
+        make_token(exp=None),
+        make_token(key=OTHER_KEY),
+        make_token(kid="not-in-keycloak"),
+        make_token(key="a-shared-secret-of-at-least-32-bytes", algorithm="HS256"),
+        make_token(key=None, algorithm="none"),
+        "not-a-token",
+    ],
+    ids=[
+        "expired",
+        "wrong audience",
+        "wrong issuer",
+        "no expiry",
+        "signed with another key",
+        "unknown key ID",
+        "HS256 instead of RS256",
+        "unsigned",
+        "not a JWT",
+    ],
+)
+def test_predict_refuses_a_bad_token(anonymous, model, token):
+    assert_refused(anonymous.post("/predict", json=ANKLE_BOOT, headers=bearer(token)))
+
+
+def test_predict_answers_503_when_keycloak_is_down(anonymous, model, keycloak, monkeypatch):
+    def fetch_data():
+        raise jwt.PyJWKClientConnectionError("Connection refused")
+
+    monkeypatch.setattr(keycloak, "fetch_data", fetch_data)
+
+    assert anonymous.post("/predict", json=ANKLE_BOOT, headers=bearer(make_token())).status_code == 503
+
+
+@pytest.mark.parametrize("path", ["/health", "/metrics"])
+def test_health_and_metrics_need_no_token(anonymous, model, path):
+    assert anonymous.get(path).status_code == 200
 
 
 @pytest.mark.parametrize("path", ["/health/", "/metrics/"])
