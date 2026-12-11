@@ -1,0 +1,45 @@
+[project]
+name = "model-service"
+version = "0.1.0"
+description = "Serve the latest Fashion-MNIST model from MLflow over HTTP"
+requires-python = ">=3.15"
+dependencies = [
+    "fastapi==0.165.1",
+    "mlflow-skinny==3.18.0",
+    # mlflow-skinny leaves out pandas, which mlflow.pytorch imports.
+    "pandas==3.1.2",
+    "prometheus-client==0.26.0",
+    # Keep the same version as training. MLflow saves the model with torch.export, and a newer torch may not load it.
+    "torch==2.15.0",
+    "uvicorn==0.55.0",
+]
+
+# Take torch from PyTorch's CPU-only index. Its Linux builds on PyPI pull in several GB of CUDA libraries:
+# https://docs.astral.sh/uv/guides/integration/pytorch/
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+# Skip releases less than a week old, like Dependabot's cooldown, so a hijacked release is likely caught first:
+# https://docs.astral.sh/uv/reference/settings/#exclude-newer
+[tool.uv]
+exclude-newer = "7 days"
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
+[dependency-groups]
+dev = [
+    "httpx2==2.17.2",
+    "pytest==9.2.0",
+]

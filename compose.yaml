@@ -1,0 +1,31 @@
+# Start it in the VM with `sudo docker compose up --detach --build`. The README says how to call it.
+# KICS check turned off here: "Healthcheck Not Set", since the image's HEALTHCHECK in the Dockerfile covers it.
+# kics-scan disable=698ed579-b239-4f8f-a388-baa4bcb13ef8
+services:
+  model-service:
+    # Compose builds the image from the Dockerfile next to this file.
+    build: .
+    restart: unless-stopped
+    read_only: true
+    # MLflow downloads the model to /tmp before loading it.
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      # The image has no home folder for uid 10001.
+      HOME: /tmp
+      # MLflow's name on the platform network. MLflow accepts this Host header.
+      MLFLOW_TRACKING_URI: http://mlflow:5000
+      # MLflow sends usage data to its developers unless this is set:
+      # https://mlflow.org/docs/latest/community/usage-tracking/
+      MLFLOW_DISABLE_TELEMETRY: "true"
+      # The service retries a failed load every 5 seconds and logs why. MLflow's own retries would hide the error for
+      # about 4 minutes first.
+      MLFLOW_HTTP_REQUEST_MAX_RETRIES: "0"
+    # No ports. nginx and Prometheus reach the service at model-service:8000 over the platform network.
+    networks: [platform]
+
+# The infra playbook creates this network.
+networks:
+  platform:
+    external: true
