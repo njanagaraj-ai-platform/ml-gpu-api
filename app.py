@@ -67,7 +67,9 @@ async def lifespan(app):
     task.cancel()
 
 
-app = FastAPI(title="Fashion-MNIST model service", lifespan=lifespan)
+# Behind nginx the service sees neither HTTPS nor port 8443, so a redirect from /health/ to /health would point to the
+# wrong address. Answer 404 instead.
+app = FastAPI(title="Fashion-MNIST model service", lifespan=lifespan, redirect_slashes=False)
 app.state.model = None
 app.state.version = None
 
