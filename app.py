@@ -128,7 +128,9 @@ def require_token(credentials: Annotated[HTTPAuthorizationCredentials | None, De
     except jwt.PyJWKClientConnectionError as error:
         raise HTTPException(503, "Can't reach Keycloak to check the token") from error
     except (jwt.InvalidTokenError, jwt.PyJWKClientError) as error:
-        raise unauthorized(f"Invalid token: {error}") from error
+        # The reason goes to the log, not to the caller, who may not have the right to know it.
+        log.info("Refused a token: %s", error)
+        raise unauthorized("Invalid token") from error
 
 
 # The token check runs before the body is checked, so a caller without a token learns nothing about the API.

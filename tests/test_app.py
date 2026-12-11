@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 import time
 from pathlib import Path
 
@@ -163,8 +164,13 @@ def test_predict_refuses_another_scheme(anonymous, model):
         "not a JWT",
     ],
 )
-def test_predict_refuses_a_bad_token(anonymous, model, token):
-    assert_refused(anonymous.post("/predict", json=ANKLE_BOOT, headers=bearer(token)))
+def test_predict_refuses_a_bad_token(anonymous, model, token, caplog):
+    caplog.set_level(logging.INFO, logger="uvicorn.error")
+    response = anonymous.post("/predict", json=ANKLE_BOOT, headers=bearer(token))
+
+    assert_refused(response)
+    assert response.json() == {"detail": "Invalid token"}
+    assert "Refused a token: " in caplog.text
 
 
 def test_predict_answers_503_when_keycloak_is_down(anonymous, model, keycloak, monkeypatch):
