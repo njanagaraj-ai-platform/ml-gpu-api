@@ -1,0 +1,5 @@
+# Send only what the Dockerfile copies.
+*
+!pyproject.toml
+!uv.lock
+!app.py

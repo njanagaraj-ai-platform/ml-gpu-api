@@ -1,3 +1,71 @@
 # model-service
 
-A FastAPI service that serves the trained model, secured with Keycloak tokens.
+Serves the newest `fashion-mnist` model from MLflow over HTTP, with [FastAPI](https://fastapi.tiangolo.com/). The
+[training](https://github.com/njanagaraj-ai-platform/training) repo trains the model and registers each run as a new
+version.
+
+## Run it
+
+You need the VM from the [infra](https://github.com/njanagaraj-ai-platform/infra) repo with MLflow running, and at
+least one training run. The VM shares no folders with your Mac, so clone this repo inside it:
+
+```sh
+limactl shell platform
+git clone https://github.com/njanagaraj-ai-platform/model-service.git
+cd model-service
+sudo docker compose up --detach --build
+```
+
+The service loads the newest model version when it starts. To load a version you trained later, run
+`sudo docker compose restart`. If MLflow is down or has no model yet, the service tries again every 5 seconds, and
+answers 503 until it has one.
+
+## Call it
+
+nginx serves the API at https://api.localhost:8443. From this repo's folder on your Mac:
+
+```sh
+curl --json @examples/ankle-boot.json https://api.localhost:8443/predict
+```
+
+```json
+{"label":9,"class":"Ankle boot","model_version":3}
+```
+
+| Endpoint | What it does |
+|---|---|
+| `POST /predict` | Takes `{"image": [...]}`: 28 rows of 28 grey values from 0 to 255, with the item light on a dark background, as in Fashion-MNIST. Returns the class and the model version that chose it. |
+| `GET /health` | Says whether the model is loaded, and which version. Answers 503 until it is. |
+| `GET /metrics` | Request counts by route and status, and response times, for Prometheus. Errors are the requests with a 5xx status. |
+| `GET /docs` | FastAPI's page to try the API in a browser. |
+
+`examples/ankle-boot.json` is the first image in the
+[Fashion-MNIST](https://github.com/zalandoresearch/fashion-mnist) test set.
+
+## How it connects
+
+The container joins the `platform` Docker network and has no ports of its own:
+
+- **MLflow**, at `http://mlflow:5000`: the service asks for the newest version of `fashion-mnist`, then downloads and
+  loads it.
+- **nginx** in the infra repo passes requests for https://api.localhost:8443 to `model-service:8000`. It doesn't
+  serve `/metrics`.
+- **Prometheus** reads `/metrics` at `model-service:8000` inside Docker.
+
+MLflow saves the model with `torch.export`, and a newer PyTorch may not load it. Keep `torch` on the same version
+here and in the training repo.
+
+## Working on it
+
+Install [uv](https://docs.astral.sh/uv/) and [pre-commit](https://pre-commit.com/), then:
+
+```sh
+pre-commit install
+uv run pytest
+```
+
+The tests use fake models and an MLflow folder in place of the server, so they need no VM. CI runs them,
+pre-commit, a gitleaks scan of the whole history, and a check that the image builds and starts.
+
+To change a dependency, edit `pyproject.toml` and run `uv lock`. uv skips releases less than a week old, like
+Dependabot, and takes PyTorch from its CPU-only index.
