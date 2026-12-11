@@ -46,8 +46,10 @@ jobs:
       # There is no MLflow here, so the model never loads, but the service still answers. The port is only for this
       # check.
       - run: docker run --detach --name model-service --publish 127.0.0.1:8000:8000 model-service
+      # Docker's port proxy accepts the connection before the app listens, then resets it. --retry-connrefused misses
+      # that, so retry on every error.
       - run: >-
-          curl --fail --silent --output /dev/null --retry 30 --retry-connrefused --retry-delay 1
+          curl --fail --silent --output /dev/null --retry 30 --retry-all-errors --retry-delay 1
           http://127.0.0.1:8000/metrics
       - run: curl --silent http://127.0.0.1:8000/health | grep --fixed-strings '"model_loaded":false'
       - if: failure()
