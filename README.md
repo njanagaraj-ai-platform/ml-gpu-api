@@ -54,16 +54,16 @@ A token lasts 5 minutes. After that, run the first command again.
 
 The container joins the `platform` Docker network and has no ports of its own:
 
-- **MLflow**, at `http://mlflow:5000`: the service asks for the newest version of `fashion-mnist`, then downloads and
+- MLflow, at `http://mlflow:5000`: the service asks for the newest version of `fashion-mnist`, then downloads and
   loads it.
-- **Keycloak**, at `http://keycloak:8080`: the service fetches the `platform` realm's public keys and checks each
+- Keycloak, at `http://keycloak:8080`: the service fetches the `platform` realm's public keys and checks each
   token's signature against them. It also checks that the token hasn't expired, that the realm at
   `https://auth.localhost:8443/realms/platform` issued it, and that its audience is `model-api`. A request without
   such a token gets 401. If the service can't reach Keycloak for the keys, it answers 503. `TOKEN_ISSUER` and
   `TOKEN_JWKS_URL` change the two addresses.
-- **nginx** in the infra repo passes requests for https://api.localhost:8443 to `model-service:8000`. It doesn't
+- nginx in the infra repo passes requests for https://api.localhost:8443 to `model-service:8000`. It doesn't
   serve `/metrics`.
-- **Prometheus** reads `/metrics` at `model-service:8000` inside Docker.
+- Prometheus will read `/metrics` at `model-service:8000` inside Docker, once the infra repo runs it.
 
 MLflow saves the model with `torch.export`, and a newer PyTorch may not load it. Keep `torch` on the same version
 here and in the training repo.
@@ -80,5 +80,5 @@ uv run pytest
 The tests use fake models and an MLflow folder in place of the server, so they need no VM. CI runs them,
 pre-commit, a gitleaks scan of the whole history, and a check that the image builds and starts.
 
-To change a dependency, edit `pyproject.toml` and run `uv lock`. uv skips releases less than a week old, like
-Dependabot, and takes PyTorch from its CPU-only index.
+To change a dependency, edit `pyproject.toml` and run `uv lock`. uv skips releases less than a week old, as
+Dependabot does, and takes PyTorch from its CPU-only index.

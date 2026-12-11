@@ -1,9 +1,8 @@
 # Start it in the VM with `sudo docker compose up --detach --build`. The README says how to call it.
-# KICS check turned off here: "Healthcheck Not Set", since the image's HEALTHCHECK in the Dockerfile covers it.
+# This turns off the KICS rule "Healthcheck Not Set". The Dockerfile's HEALTHCHECK covers it.
 # kics-scan disable=698ed579-b239-4f8f-a388-baa4bcb13ef8
 services:
   model-service:
-    # Compose builds the image from the Dockerfile next to this file.
     build: .
     restart: unless-stopped
     read_only: true
