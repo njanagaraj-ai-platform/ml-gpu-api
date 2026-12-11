@@ -22,21 +22,22 @@ NAME = "fashion-mnist"
 CLASSES = ["T-shirt/top", "Trouser", "Pullover", "Dress", "Coat", "Sandal", "Shirt", "Sneaker", "Bag", "Ankle boot"]
 RETRY_SECONDS = 5
 
-# Keycloak's platform realm. Its tokens name it as the issuer, and its public keys check their signatures. The keys
-# come straight from Keycloak inside Docker, while the issuer is the address programs use.
+# Tokens name the realm's public address as their issuer. The service fetches the realm's keys from Keycloak
+# directly, inside Docker.
 ISSUER = os.environ.get("TOKEN_ISSUER", "https://auth.localhost:8443/realms/platform")
 JWKS_URL = os.environ.get("TOKEN_JWKS_URL", "http://keycloak:8080/realms/platform/protocol/openid-connect/certs")
 # The realm adds this audience to model-api-client's tokens. A token for any other audience is refused.
 AUDIENCE = "model-api"
 
-# Caches Keycloak's keys for 5 minutes. A token with an unknown key ID makes it fetch them again, at most every 30 s.
+# PyJWKClient caches the keys for 5 minutes. A token with an unknown key ID makes it fetch them again, at most every
+# 30 seconds.
 jwks = jwt.PyJWKClient(JWKS_URL, timeout=5)
 bearer = HTTPBearer(auto_error=False, description="An access token from Keycloak's platform realm")
 
 # uvicorn sets up this logger, so its messages show in the container's log.
 log = logging.getLogger("uvicorn.error")
 
-# Prometheus counts errors as requests with a 5xx status.
+# There is no error counter. An error is a request with a 5xx status.
 REQUESTS = Counter("http_requests_total", "HTTP requests answered", ["method", "path", "status"])
 DURATION = Histogram("http_request_duration_seconds", "Time taken to answer an HTTP request", ["method", "path"])
 

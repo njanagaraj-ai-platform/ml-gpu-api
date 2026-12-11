@@ -1,17 +1,16 @@
+# Each ecosystem waits a week before proposing a new release, so a hijacked one is likely caught first.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
-    # Wait a week before proposing a new release, so a hijacked one is likely caught first.
     cooldown:
       default-days: 7
   - package-ecosystem: uv
     directory: /
     schedule:
       interval: weekly
-    # Wait a week before proposing a new release, so a hijacked one is likely caught first.
     cooldown:
       default-days: 7
   # The base image and uv's image in the Dockerfile.
@@ -19,6 +18,5 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    # Wait a week before proposing a new release, so a hijacked one is likely caught first.
     cooldown:
       default-days: 7
