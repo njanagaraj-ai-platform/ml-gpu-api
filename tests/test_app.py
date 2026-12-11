@@ -84,6 +84,11 @@ def test_health_names_the_loaded_version(client, model):
     assert response.json() == {"model_loaded": True, "model_version": 3}
 
 
+@pytest.mark.parametrize("path", ["/health/", "/metrics/"])
+def test_a_trailing_slash_gets_404_not_a_redirect(client, model, path):
+    assert client.get(path, follow_redirects=False).status_code == 404
+
+
 def count(path, status, method="GET"):
     labels = {"method": method, "path": path, "status": status}
     return REGISTRY.get_sample_value("http_requests_total", labels) or 0
